@@ -1,3 +1,11 @@
+nginx (1.26.3-3+deb13u12) trixie-security; urgency=medium
+
+  * Backport security fixes from upstream 1.30.8:
+    - d/p/CVE-2026-132779.patch: avoid repeating send_chain() when it sent
+      nothing.
+
+ -- Maytham Alsudany <maytham@debian.org>  Sat, 28 Nov 2026 17:48:17 +0800
+
 nginx (1.26.3-3+deb13u11) trixie-security; urgency=high
 
   * Backport security fixes from upstream 1.30.7:
