@@ -1,0 +1,134 @@
+commit 0d025b4a9483b18237243c0aaf9b8d4201aebcd8
+Author: Sergey Kandaurov <pluknet@nginx.com>
+Date:   Tue Mar 10 16:28:04 2026 +0400
+
+    SSL: compatibility with OpenSSL 4.0.
+    
+    X509_get_issuer_name() and X509_get_subject_name() were changed to return
+    a const value.  Since it is passed to functions with a non const argument
+    in older versions, the const modifier is conditionally compiled as needed.
+    
+    ASN1_INTEGER was made opaque.  ASN1_STRING accessors are used to preserve
+    the behaviour.  ASN1_STRING_get0_data() compat shim is provided for OpenSSL
+    < 1.1.0 where it does not exist.
+
+--- nginx.orig/src/event/ngx_event_openssl.c
++++ nginx/src/event/ngx_event_openssl.c
+@@ -1135,6 +1135,9 @@ ngx_ssl_verify_callback(int ok, X509_STO
+     char              *subject, *issuer;
+     int                err, depth;
+     X509              *cert;
++#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
++    const
++#endif
+     X509_NAME         *sname, *iname;
+     ngx_connection_t  *c;
+     ngx_ssl_conn_t    *ssl_conn;
+@@ -3921,6 +3924,9 @@ ngx_ssl_session_id_context(ngx_ssl_t *ss
+ {
+     int                   n, i;
+     X509                 *cert;
++#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
++    const
++#endif
+     X509_NAME            *name;
+     ngx_str_t            *certs;
+     ngx_uint_t            k;
+@@ -5058,6 +5064,9 @@ ngx_ssl_check_host(ngx_connection_t *c,
+ #else
+     {
+     int                      n, i;
++#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
++    const
++#endif
+     X509_NAME               *sname;
+     ASN1_STRING             *str;
+     X509_NAME_ENTRY         *entry;
+@@ -5660,6 +5669,9 @@ ngx_ssl_get_subject_dn(ngx_connection_t
+ {
+     BIO        *bio;
+     X509       *cert;
++#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
++    const
++#endif
+     X509_NAME  *name;
+ 
+     s->len = 0;
+@@ -5714,6 +5726,9 @@ ngx_ssl_get_issuer_dn(ngx_connection_t *
+ {
+     BIO        *bio;
+     X509       *cert;
++#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
++    const
++#endif
+     X509_NAME  *name;
+ 
+     s->len = 0;
+@@ -5770,6 +5785,9 @@ ngx_ssl_get_subject_dn_legacy(ngx_connec
+     char       *p;
+     size_t      len;
+     X509       *cert;
++#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
++    const
++#endif
+     X509_NAME  *name;
+ 
+     s->len = 0;
+@@ -5818,6 +5836,9 @@ ngx_ssl_get_issuer_dn_legacy(ngx_connect
+     char       *p;
+     size_t      len;
+     X509       *cert;
++#if (OPENSSL_VERSION_NUMBER >= 0x40000000L)
++    const
++#endif
+     X509_NAME  *name;
+ 
+     s->len = 0;
+--- nginx.orig/src/event/ngx_event_openssl.h
++++ nginx/src/event/ngx_event_openssl.h
+@@ -73,6 +73,11 @@
+ #endif
+ 
+ 
++#if (OPENSSL_VERSION_NUMBER < 0x1010000fL)
++#define ASN1_STRING_get0_data(x)     (x)->data
++#endif
++
++
+ #if (OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined SSL_get_peer_certificate)
+ #define SSL_get_peer_certificate(s)  SSL_get1_peer_certificate(s)
+ #endif
+--- nginx.orig/src/event/ngx_event_openssl_stapling.c
++++ nginx/src/event/ngx_event_openssl_stapling.c
+@@ -2640,9 +2640,10 @@ ngx_ssl_ocsp_cache_store(ngx_ssl_ocsp_ct
+ static ngx_int_t
+ ngx_ssl_ocsp_create_key(ngx_ssl_ocsp_ctx_t *ctx)
+ {
+-    u_char        *p;
+-    X509_NAME     *name;
+-    ASN1_INTEGER  *serial;
++    u_char           *p;
++    ngx_int_t         length;
++    ASN1_INTEGER     *serial;
++    const X509_NAME  *name;
+ 
+     p = ngx_pnalloc(ctx->pool, 60);
+     if (p == NULL) {
+@@ -2666,12 +2667,14 @@ ngx_ssl_ocsp_create_key(ngx_ssl_ocsp_ctx
+     p += 20;
+ 
+     serial = X509_get_serialNumber(ctx->cert);
+-    if (serial->length > 20) {
++    length = ASN1_STRING_length(serial);
++
++    if (length > 20) {
+         return NGX_ERROR;
+     }
+ 
+-    p = ngx_cpymem(p, serial->data, serial->length);
+-    ngx_memzero(p, 20 - serial->length);
++    p = ngx_cpymem(p, ASN1_STRING_get0_data(serial), length);
++    ngx_memzero(p, 20 - length);
+ 
+     ngx_log_debug1(NGX_LOG_DEBUG_EVENT, ctx->log, 0,
+                    "ssl ocsp key %xV", &ctx->key);
